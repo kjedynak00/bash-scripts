@@ -62,7 +62,14 @@ fail() {
   exit 1
 }
 
-kubectl get namespaces >/dev/null 2>&1 || fail "kubectl is missing or the cluster is not reachable"
+# cron and sudo start with a minimal environment - on k3s use its kubeconfig and built-in kubectl
+PATH="$PATH:/usr/local/bin:/snap/bin"
+[ -z "$KUBECONFIG" ] && [ -r /etc/rancher/k3s/k3s.yaml ] && export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+if ! command -v kubectl >/dev/null 2>&1 && command -v k3s >/dev/null 2>&1; then
+  kubectl() { k3s kubectl "$@"; }
+fi
+command -v kubectl >/dev/null 2>&1 || command -v k3s >/dev/null 2>&1 || fail "kubectl is not installed"
+KUBE_ERROR=$(kubectl get namespaces 2>&1 >/dev/null) || fail "cluster is not reachable: ${KUBE_ERROR:0:200}"
 
 # Secrets worth keeping: "namespace/name" of everything not on the skip list
 SECRETS=$(kubectl get secrets -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{" "}{.type}{"\n"}{end}' \

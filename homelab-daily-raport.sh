@@ -5,6 +5,7 @@
 # Version 1.0 Rewritten as a cluster health report: node status and disk from the kubelet API (no privileged pods),
 #             pods not ready / restarted, ArgoCD apps, Longhorn volumes and backups, CronJob results.
 #             --dry-run prints the report instead of sending it
+# Version 1.1 Works from cron / sudo on k3s (uses /etc/rancher/k3s/k3s.yaml when KUBECONFIG is not set), shows the kubectl error
 
 WEBHOOK_URL="EXAMPLE_WEBHOOK_URL"  # Replace with your actual Discord webhook URL
 DISK_MIN_FREE=20                   # warn below this % of free disk space
@@ -44,8 +45,18 @@ node_fs() {
   fi
 }
 
-if ! have kubectl || ! kubectl get nodes >/dev/null 2>&1; then
-  echo "Error: kubectl is missing or the cluster is not reachable" >&2
+# cron and sudo start with a minimal environment - on k3s use its kubeconfig and built-in kubectl
+PATH="$PATH:/usr/local/bin:/snap/bin"
+[ -z "$KUBECONFIG" ] && [ -r /etc/rancher/k3s/k3s.yaml ] && export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+if ! have kubectl && have k3s; then
+  kubectl() { k3s kubectl "$@"; }
+fi
+if ! have kubectl && ! have k3s; then
+  echo "Error: kubectl is not installed" >&2
+  exit 1
+fi
+if ! KUBE_ERROR=$(kubectl get nodes 2>&1 >/dev/null); then
+  echo "Error: cluster is not reachable: ${KUBE_ERROR:0:200}" >&2
   exit 1
 fi
 

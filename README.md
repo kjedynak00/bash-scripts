@@ -18,6 +18,7 @@ Category | Script | Description | Status |
 | **Monitoring** | [`server-monitoring.sh`](server-monitoring.sh) | 🖥️ Disk / CPU / RAM / load / network / pending updates + Discord alerts | 🟢 Production |
 | **Monitoring** | [`ping-logger.sh`](ping-logger.sh) | 🌐 Internet watchdog (8.8.8.8) – logs only DOWN/UP transitions | 🟢 Production |
 | **Monitoring** | [`homelab-daily-raport.sh`](homelab-daily-raport.sh) | 📊 Daily Kubernetes health report: nodes, pods, ArgoCD, Longhorn and backups → Discord | 🟢 Production |
+| **Backup** | [`secrets-backup.sh`](secrets-backup.sh) | 🔐 Kubernetes Secrets → one `age`-encrypted file on the NAS, with rotation and Discord status | 🟢 Production |
 | **Automation** | [`auto-update.sh`](auto-update.sh) | 🔄 apt updates with a pre-check, log file and Discord summary | 🟢 Production |
 | **Utilities** | [`random-number-generator.sh`](random-number-generator.sh) | 🎲 Writes rows of random numbers from `/dev/urandom` to `file.txt` | 🟢 Production |
 
@@ -62,6 +63,31 @@ Test without sending anything:
 ./homelab-daily-raport.sh --dry-run
 ```
 
+### 🔐 secrets-backup.sh
+Secrets are created by hand and never stored in Git, so volume and database backups alone are not enough to rebuild the cluster. This script exports them as clean, ready-to-apply manifests and encrypts them with [age](https://github.com/FiloSottile/age):
+- one file per run: `secrets-YYYY-MM-DD_HH-MM.yaml.age`, the newest `KEEP` (default 8) are kept
+- only the **public** key lives on the server – without the private key nobody can read the backup, not even with NAS access
+- plain text never touches the disk – manifests are piped straight into `age`
+- clean manifests: no `uid`, `resourceVersion`, `managedFields` or annotations (`last-applied-configuration` would hold the values in plain text)
+- auto-generated secrets are skipped (`SKIP_TYPES`: service account tokens, Helm releases, k3s node passwords, TLS certificates)
+- Discord message with the number of secrets and file size, or the reason of a failure
+
+**One-time setup** – generate the key pair on your own machine, not on the server:
+```bash
+age-keygen -o homelab-age.key   # prints "Public key: age1..."
+```
+Put the `age1...` public key into `AGE_RECIPIENT` and keep `homelab-age.key` somewhere safe (password manager / offline). Install `age` on the server (`apt install age`).
+
+**Configuration:** `BACKUP_DIR`, `AGE_RECIPIENT`, `WEBHOOK_URL`, `KEEP`, `SKIP_TYPES`.  
+Check what would be backed up (names only):
+```bash
+./secrets-backup.sh --dry-run
+```
+**Restore** all secrets:
+```bash
+age -d -i homelab-age.key secrets-2026-11-03_03-00.yaml.age | kubectl apply -f -
+```
+
 ### 🔄 auto-update.sh
 Checks for available packages first and only then runs `apt-get` upgrades.
 - logs every run with the hostname to `LOGFILE`
@@ -91,7 +117,8 @@ Keep webhook URLs out of Git – anyone with the URL can post to your channel.
 - `curl` – Discord notifications
 - `jq` – used by `auto-update.sh` (has a fallback without it)
 - `bc` – CPU / RAM checks in `server-monitoring.sh`
-- `kubectl` – `homelab-daily-raport.sh` (with `jq` or `python3` for JSON)
+- `kubectl` – `homelab-daily-raport.sh` (with `jq` or `python3` for JSON), `secrets-backup.sh`
+- `age` – `secrets-backup.sh`
 
 ---
 ## ▶️ Usage
@@ -104,6 +131,7 @@ Example cron entries (`crontab -e`):
 */15 * * * * /path/to/server-monitoring.sh
 0 8 * * *    /path/to/homelab-daily-raport.sh
 0 4 * * 0    /path/to/auto-update.sh
+0 3 * * 0    /path/to/secrets-backup.sh
 ```
 
 ---

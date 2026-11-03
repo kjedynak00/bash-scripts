@@ -17,7 +17,7 @@ Category | Script | Description | Status |
 | :--- | :--- | :--- | :--- |
 | **Monitoring** | [`server-monitoring.sh`](server-monitoring.sh) | 🖥️ Disk / CPU / RAM / load / network / pending updates + Discord alerts | 🟢 Production |
 | **Monitoring** | [`ping-logger.sh`](ping-logger.sh) | 🌐 Internet watchdog (8.8.8.8) – logs only DOWN/UP transitions | 🟢 Production |
-| **Monitoring** | [`homelab-daily-raport.sh`](homelab-daily-raport.sh) | 📊 Daily Kubernetes report: node disk & uptime, failing pods → Discord | 🟡 In progress |
+| **Monitoring** | [`homelab-daily-raport.sh`](homelab-daily-raport.sh) | 📊 Daily Kubernetes health report: nodes, pods, ArgoCD, Longhorn and backups → Discord | 🟢 Production |
 | **Automation** | [`auto-update.sh`](auto-update.sh) | 🔄 apt updates with a pre-check, log file and Discord summary | 🟢 Production |
 | **Utilities** | [`random-number-generator.sh`](random-number-generator.sh) | 🎲 Writes rows of random numbers from `/dev/urandom` to `file.txt` | 🟢 Production |
 
@@ -45,11 +45,22 @@ Pings `8.8.8.8` in an endless loop and writes a line only when the connection go
 Run it in the background, e.g. as a systemd service or with `nohup ./ping-logger.sh &`.
 
 ### 📊 homelab-daily-raport.sh
-Builds a daily report of the Kubernetes cluster and posts it to Discord:
-- every node: disk size, free space (⚠️ below 20% free) and uptime – remote nodes are checked with a short-lived privileged `busybox` pod
-- every pod that is not `Running` / `Completed`
+Daily health report of the Kubernetes cluster posted to Discord – one message with ✅ All good or ⚠️ number of issues:
 
-**Configuration:** `WEBHOOK_URL`. Needs `kubectl` with access to the cluster.
+Section | Checks | ⚠️ when |
+| :--- | :--- | :--- |
+| **Nodes** | Ready status, root disk size and free space (kubelet API, no extra pods) | NotReady, below 20% free or no data |
+| **Pods** | every pod in the cluster | not running, not ready or restarted in the last 24h |
+| **ArgoCD** | sync and health of every app | not `Synced` / `Healthy` |
+| **Backups & jobs** | last result of every CronJob (Longhorn recurring jobs too), Longhorn volumes and their backups | job failed, volume degraded, no backup in the last 26h |
+
+The ArgoCD and Longhorn sections are skipped automatically when they are not installed. Runs on its own from any machine with `kubectl` access to the cluster.
+
+**Configuration:** `WEBHOOK_URL`, `DISK_MIN_FREE`, `BACKUP_MAX_AGE_H` and namespaces at the top of the script.  
+Test without sending anything:
+```bash
+./homelab-daily-raport.sh --dry-run
+```
 
 ### 🔄 auto-update.sh
 Checks for available packages first and only then runs `apt-get` upgrades.
@@ -80,7 +91,7 @@ Keep webhook URLs out of Git – anyone with the URL can post to your channel.
 - `curl` – Discord notifications
 - `jq` – used by `auto-update.sh` (has a fallback without it)
 - `bc` – CPU / RAM checks in `server-monitoring.sh`
-- `kubectl` – `homelab-daily-raport.sh`
+- `kubectl` – `homelab-daily-raport.sh` (with `jq` or `python3` for JSON)
 
 ---
 ## ▶️ Usage

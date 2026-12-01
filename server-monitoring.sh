@@ -38,7 +38,7 @@ fi
 #Machine uptime
 UPTIME=$(uptime -p)
 MESSAGE="🕐 Uptime: ${UPTIME}"
-    curl -X POST -H 'Content-type: application/json' --data "{\"content\":\"$MESSAGE\"}" \ 
+    curl -X POST -H 'Content-type: application/json' --data "{\"content\":\"$MESSAGE\"}" \
     "$WEBHOOK_URL"
 
 #Network traffic (RX/TX bytes per active interface)
@@ -46,7 +46,7 @@ IFACE=$(ip route | grep default | awk '{print $5}' | head -1)
 RX=$(cat /sys/class/net/$IFACE/statistics/rx_bytes)
 TX=$(cat /sys/class/net/$IFACE/statistics/tx_bytes)
 MESSAGE="🌐 $IFACE RX: $(numfmt --to=iec $RX) TX: $(numfmt --to=iec $TX)"
-    curl -X POST -H 'Content-type: application/json' --data "{\"content\":\"$MESSAGE\"}" \ 
+    curl -X POST -H 'Content-type: application/json' --data "{\"content\":\"$MESSAGE\"}" \
     "$WEBHOOK_URL"
 
 #Load average
